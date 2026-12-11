@@ -5,6 +5,7 @@ import { remindersFor } from "@/lib/reminders";
 import { pushConfigured, sendPush } from "@/lib/push";
 import { logError, ownerEmail } from "@/lib/errors";
 import { isTestAccount } from "@/lib/test-accounts";
+import { fetchAllPages } from "@/lib/paging";
 import type { BudgetRow, Category, Transaction } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -45,7 +46,8 @@ export async function GET(req: Request) {
     try {
       const uid = p.id as string;
       const [{ data: tx }, { data: budgetRows }] = await Promise.all([
-        db.from("transactions").select(TX_COLUMNS).eq("user_id", uid).gte("date", from).order("date", { ascending: false }).limit(5000),
+        // Paged: a single request stops at 1000 rows, which left busy months' reminders working from part of the data.
+        fetchAllPages<Transaction>((lo, hi) => db.from("transactions").select(TX_COLUMNS).eq("user_id", uid).gte("date", from).order("date", { ascending: false }).order("id").range(lo, hi).returns<Transaction[]>(), "transactions").then((data) => ({ data })),
         db.from("budgets").select("category_id,month,limit_paise").eq("user_id", uid),
       ]);
       const cats = ((catRows ?? []) as (Category & { user_id: string | null })[]).filter((c) => !c.user_id || c.user_id === uid);

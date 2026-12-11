@@ -6,6 +6,8 @@ import Header from "@/components/Header";
 import MerchantSheet from "@/components/MerchantSheet";
 import IncomeForm from "@/components/IncomeForm";
 import HealthCard from "./HealthCard";
+import MoneyFlowCard from "./MoneyFlowCard";
+import BillsCalendar from "./BillsCalendar";
 import type { IncomePlan } from "@/lib/income";
 import { CountUp, Sheet, useApp } from "@/components/app";
 import { WEEKDAY_SHORT, type Alert, type Analysis, type CategoryBreakdown } from "@/lib/analytics";
@@ -20,6 +22,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 const JUMPS = [
   { id: "health", label: "Health" },
   { id: "income", label: "Income" },
+  { id: "flow", label: "Flow" },
   { id: "categories", label: "Where it went" },
   { id: "recurring", label: "Bills" },
   { id: "merchants", label: "Merchants" },
@@ -198,6 +201,9 @@ export default function InsightsView({ a, plan, tx, budgetTotal, today, sample }
           </div>
         </section>
 
+        {/* where this month's money went, income to categories */}
+        <MoneyFlowCard tx={tx} cats={cats} today={today} plannedIncome={inc?.plan?.total} />
+
         {/* categories with subcategories */}
         <section className="card ins-break o5" id="categories">
           <div className="section-h"><h2>Where it went</h2><span className="hint num">{inr(spent)} this month</span></div>
@@ -290,6 +296,7 @@ export default function InsightsView({ a, plan, tx, budgetTotal, today, sample }
               {rises.map((r) => `${r.name}: ${inr(r.priceChange!.from)} → ${inr(r.priceChange!.to)}`).join(" · ")}. That&apos;s {inr(rises.reduce((s, r) => s + (r.priceChange!.to - r.priceChange!.from) * PER_YEAR[r.cadence], 0))} more a year.
             </div>
           )}
+          <BillsCalendar recurring={a.recurring} cats={cats} today={today} onMerchant={setMerchant} />
           {a.recurring.length ? (
             <div>
               {a.recurring.map((r) => {

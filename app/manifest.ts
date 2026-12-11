@@ -5,8 +5,13 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Expensly",
     short_name: "Expensly",
     description: "Know what's safe to spend today.",
+    // A fixed id keeps the installed app the same app if start_url ever changes.
+    id: "/home",
     start_url: "/home",
+    scope: "/",
     display: "standalone",
+    orientation: "portrait",
+    categories: ["finance", "productivity"],
     background_color: "#07090f",
     theme_color: "#07090f",
     icons: [
