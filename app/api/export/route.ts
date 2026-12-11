@@ -5,6 +5,11 @@ import { CSV_HEADER, csvLine } from "@/lib/export";
 export const dynamic = "force-dynamic";
 
 const TABLES = ["transactions", "accounts", "goals", "goal_contributions", "budgets", "income_plans", "merchant_rules", "imports", "net_worth_snapshots", "notifications"] as const;
+/** A unique column per table, so paging through it never skips or repeats a row. */
+const ORDER_BY: Record<(typeof TABLES)[number], string> = {
+  transactions: "id", accounts: "id", goals: "id", goal_contributions: "id", budgets: "id", income_plans: "id",
+  merchant_rules: "id", imports: "id", net_worth_snapshots: "month", notifications: "id",
+};
 
 /** Every transaction as CSV, newest first. Amounts in rupees, negative = money out. */
 export async function GET(req: Request) {
@@ -25,7 +30,8 @@ export async function GET(req: Request) {
     for (const t of TABLES) {
       const rows: unknown[] = [];
       for (let offset = 0; ; offset += 1000) {
-        const { data, error } = await supabase.from(t).select("*").range(offset, offset + 999);
+        // A fixed order keeps pages from overlapping; every exported table has one of these columns.
+        const { data, error } = await supabase.from(t).select("*").order(ORDER_BY[t]).range(offset, offset + 999);
         if (error) break; // a table this account can't read is skipped, not fatal
         rows.push(...(data ?? []));
         if (!data || data.length < 1000) break;
@@ -45,6 +51,7 @@ export async function GET(req: Request) {
       .from("transactions")
       .select("date,merchant_name,amount_paise,category_id,subcategory_id,source,reviewed,note")
       .order("date", { ascending: false })
+      .order("id")
       .range(offset, offset + 999);
     if (error) return new Response(error.message, { status: 500 });
     for (const t of data ?? []) {

@@ -10,6 +10,7 @@ import { addMonths, monthStart, todayISO } from "@/lib/dates";
 import { buildMemory, isGenericName, prepareRow, ruleKey, vpaOf } from "@/lib/ingest/core";
 import type { MerchantRule, Transaction } from "@/lib/types";
 import { track, trackAs } from "@/lib/track";
+import { fetchAllPages } from "@/lib/paging";
 import { SAMPLE_ACCOUNTS, SAMPLE_GOALS, sampleSnapshots, sampleTransactions } from "@/lib/sample";
 
 export type ActionResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
@@ -321,19 +322,17 @@ export async function reclassifyAll(dryRun = false): Promise<ActionResult<{ chan
     const { supabase } = await session();
     const [{ data: ruleRows }, all] = await Promise.all([
       supabase.from("merchant_rules").select("pattern,category_id,subcategory_id,rename_to"),
-      (async () => {
-        const rows: Transaction[] = [];
-        for (let offset = 0; ; offset += 1000) {
-          const { data, error } = await supabase
+      // Sorted by id so paging is stable: without an order Postgres may return rows twice or skip them.
+      fetchAllPages<Transaction>(
+        (lo, hi) =>
+          supabase
             .from("transactions")
             .select("id,date,amount_paise,merchant_name,merchant_raw,category_id,subcategory_id,source,reviewed,note,account_id,import_id")
-            .range(offset, offset + 999);
-          if (error) throw new Error(error.message);
-          rows.push(...((data as Transaction[]) ?? []));
-          if (!data || data.length < 1000) break;
-        }
-        return rows;
-      })(),
+            .order("id")
+            .range(lo, hi)
+            .returns<Transaction[]>(),
+        "transactions",
+      ),
     ]);
     const rules = (ruleRows as MerchantRule[] | null) ?? [];
     // Memory only from rows you touched yourself, not from Expensly's earlier guesses.

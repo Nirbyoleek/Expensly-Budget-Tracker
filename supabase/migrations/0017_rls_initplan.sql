@@ -1,3 +1,4 @@
+-- Superseded by 0020_speed_ups.sql, which includes these policy changes and covers every foreign key.
 -- Not applied automatically: optional speed-up. Paste into the Supabase SQL editor to apply.
 -- Same rules, faster: (select auth.uid()) is worked out once per query instead of once per row.
 alter policy "own profile" on public.profiles using (id = (select auth.uid())) with check (id = (select auth.uid()));

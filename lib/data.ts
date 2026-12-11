@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { SYSTEM_CATEGORIES } from "@/lib/categories";
 import { addMonths, monthStart, todayISO } from "@/lib/dates";
+import { fetchAllPages } from "@/lib/paging";
 import type { Account, BudgetRow, Category, Goal, IncomePlanRow, MerchantRule, Snapshot, Transaction } from "@/lib/types";
 
 const TX_COLUMNS = "id,date,amount_paise,merchant_name,merchant_raw,category_id,subcategory_id,source,reviewed,note,account_id,import_id";
@@ -32,27 +33,27 @@ export const getRules = cache(async (): Promise<MerchantRule[]> => {
 export const getRecentTransactions = cache(async (): Promise<Transaction[]> => {
   const { supabase } = await requireUser();
   const from = addMonths(monthStart(todayISO()), -5);
-  const rows: Transaction[] = [];
-  // PostgREST caps a response at 1000 rows by default, so page through.
-  for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await supabase
-      .from("transactions")
-      .select(TX_COLUMNS)
-      .gte("date", from)
-      .order("date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .range(offset, offset + 999);
-    if (error) throw new Error(`Couldn't load transactions: ${error.message}`);
-    rows.push(...((data as Transaction[]) ?? []));
-    if (!data || data.length < 1000) break;
-  }
-  return rows;
+  // PostgREST caps a response at 1000 rows, so page through. A statement import saves every row
+  // with the same created_at, so `id` breaks ties; without it rows at a page edge can be lost.
+  return fetchAllPages<Transaction>(
+    (lo, hi) =>
+      supabase
+        .from("transactions")
+        .select(TX_COLUMNS)
+        .gte("date", from)
+        .order("date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(lo, hi)
+        .returns<Transaction[]>(),
+    "transactions",
+  );
 });
 
 export const getBudgetRows = cache(async (): Promise<BudgetRow[]> => {
   const { supabase } = await requireUser();
-  const { data } = await supabase.from("budgets").select("category_id,month,limit_paise");
-  return (data as BudgetRow[] | null) ?? [];
+  // One row per category per month adds up over the years, so read past the 1000-row cap.
+  return fetchAllPages<BudgetRow>((lo, hi) => supabase.from("budgets").select("category_id,month,limit_paise").order("month").order("id").range(lo, hi).returns<BudgetRow[]>(), "budgets");
 });
 
 export const getAccounts = cache(async (): Promise<Account[]> => {
@@ -69,8 +70,9 @@ export const getGoals = cache(async (): Promise<Goal[]> => {
 
 export const getSnapshots = cache(async (): Promise<Snapshot[]> => {
   const { supabase } = await requireUser();
-  const { data } = await supabase.from("net_worth_snapshots").select("month,assets_paise,liabilities_paise").order("month").limit(24);
-  return (data as Snapshot[] | null) ?? [];
+  // The latest 24 months, oldest first. (Sorting oldest first before the limit kept the first two years forever.)
+  const { data } = await supabase.from("net_worth_snapshots").select("month,assets_paise,liabilities_paise").order("month", { ascending: false }).limit(24);
+  return ((data as Snapshot[] | null) ?? []).reverse();
 });
 
 export const getIncomePlans = cache(async (): Promise<IncomePlanRow[]> => {
@@ -101,21 +103,20 @@ export const getProfile = cache(async () => {
 /** Every transaction between two dates (inclusive), for looking back past the six-month window. */
 export async function getTransactionsBetween(from: string, to: string): Promise<Transaction[]> {
   const { supabase } = await requireUser();
-  const rows: Transaction[] = [];
-  for (let offset = 0; ; offset += 1000) {
-    const { data, error } = await supabase
-      .from("transactions")
-      .select(TX_COLUMNS)
-      .gte("date", from)
-      .lte("date", to)
-      .order("date", { ascending: false })
-      .order("created_at", { ascending: false })
-      .range(offset, offset + 999);
-    if (error) throw new Error(`Couldn't load transactions: ${error.message}`);
-    rows.push(...((data as Transaction[]) ?? []));
-    if (!data || data.length < 1000) break;
-  }
-  return rows;
+  return fetchAllPages<Transaction>(
+    (lo, hi) =>
+      supabase
+        .from("transactions")
+        .select(TX_COLUMNS)
+        .gte("date", from)
+        .lte("date", to)
+        .order("date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(lo, hi)
+        .returns<Transaction[]>(),
+    "transactions",
+  );
 }
 
 /** The months that have any transactions, newest first ("YYYY-MM-01"). */
